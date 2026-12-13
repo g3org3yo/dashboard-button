@@ -1,5 +1,7 @@
 # Dashboard Button — Hermes desktop plugin
 
+[![release](https://img.shields.io/github/v/release/g3org3yo/dashboard-button?label=download)](https://github.com/g3org3yo/dashboard-button/releases/latest)
+
 One-click access to the **Hermes Web Dashboard** (`http://127.0.0.1:9119`)
 from the Hermes desktop app.
 
