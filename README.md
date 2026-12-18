@@ -1,15 +1,13 @@
 # Webapp Button — Hermes desktop plugin
 
-[![release](https://img.shields.io/github/v/release/g3org3yo/dashboard-button?label=download)](https://github.com/g3org3yo/dashboard-button/releases/latest)
+[![release](https://img.shields.io/github/v/release/g3org3yo/webapp-button?label=download)](https://github.com/g3org3yo/webapp-button/releases/latest)
 
 One-click access to the **Hermes Webapp** (or standalone Dashboard) from the Hermes Desktop app — opens a freshly signed-in browser tab directly in the workspace menu.
 
-> Package slug remains `dashboard-button` for seamless `hermes plugins update dashboard-button` and catalog compatibility; the plugin and UI labels are **Webapp Button** / **Webapp**.
-
-**[Install in Hermes](hermes://plugin/install?repo=g3org3yo/dashboard-button)** — or paste the link below into a chat / browser address bar on the machine running Hermes Desktop:
+**[Install in Hermes](hermes://plugin/install?repo=g3org3yo/webapp-button)** — or paste the link below into a chat / browser address bar on the machine running Hermes Desktop:
 
 ```
-hermes://plugin/install?repo=g3org3yo/dashboard-button
+hermes://plugin/install?repo=g3org3yo/webapp-button
 ```
 
 ## What it gives you
@@ -35,20 +33,20 @@ Hermes Webapp (`v1.0.7+`) enforces `Content-Security-Policy: frame-ancestors 'no
 
 ## Install
 
-1. Click the install link above (opens Hermes Desktop with a confirmation dialog), or in the app: **Settings → Plugins → Install from Git** and paste `g3org3yo/dashboard-button` — or from a terminal:
+1. Click the install link above (opens Hermes Desktop with a confirmation dialog), or in the app: **Settings → Plugins → Install from Git** and paste `g3org3yo/webapp-button` — or from a terminal:
 
    ```bash
-   hermes plugins install g3org3yo/dashboard-button --enable
+   hermes plugins install g3org3yo/webapp-button --enable
    ```
-2. **Turn the desktop half on**: **Settings → Plugins → Desktop plugins** → enable *dashboard-button* (**Webapp Button**).
+2. **Turn the desktop half on**: **Settings → Plugins → Desktop plugins** → enable *webapp-button* (**Webapp Button**).
 3. The **Webapp** sidebar row and **Webapp** statusbar chip appear immediately.
 
-To replace an existing install: `hermes://plugin/install?repo=g3org3yo/dashboard-button&force=1`.
+To replace an existing install: `hermes://plugin/install?repo=g3org3yo/webapp-button&force=1`.
 
 ## Layout
 
 ```
-plugin.yaml              manifest (id: dashboard-button, version, requires_hermes, tags)
+plugin.yaml              manifest (id: webapp-button, version, requires_hermes, tags)
 __init__.py              agent half — intentionally empty, registers nothing
 dashboard/manifest.json  hidden dashboard manifest mounting plugin_api.py
 dashboard/plugin_api.py  authenticated routes: GET /status and GET /link
@@ -56,7 +54,7 @@ desktop/plugin.js        desktop half: "Webapp" sidebar launcher + "Webapp" stat
 companion/               optional Windows auto-start watchdog for standalone `hermes dashboard`
 ```
 
-The repo is a **single package for both halves**: `plugin.yaml` + `__init__.py` + `dashboard/` provide the gateway-mounted `/api/plugins/dashboard-button/` endpoints, and `desktop/plugin.js` provides the Desktop UI. `hermes plugins validate .` runs the same gates the catalog uses (manifest, capability probe, security scan, desktop surface) and passes.
+The repo is a **single package for both halves**: `plugin.yaml` + `__init__.py` + `dashboard/` provide the gateway-mounted `/api/plugins/webapp-button/` endpoints, and `desktop/plugin.js` provides the Desktop UI. `hermes plugins validate .` runs the same gates the catalog uses (manifest, capability probe, security scan, desktop surface) and passes.
 
 ## Auto-start watchdog (optional, Windows, standalone `hermes dashboard`)
 

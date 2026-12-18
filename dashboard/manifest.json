@@ -1,9 +1,9 @@
 {
-  "name": "dashboard-button",
+  "name": "webapp-button",
   "label": "Webapp Button",
   "description": "Backend for Webapp Button: checks Hermes Webapp / Dashboard status and mints one-use sign-in launch links.",
   "icon": "LayoutDashboard",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "tab": {
     "hidden": true
   },

@@ -1,6 +1,6 @@
 manifest_version: 1
-name: dashboard-button
-version: "1.2.0"
+name: webapp-button
+version: "1.2.1"
 kind: standalone
 description: >
   Webapp Button — one-click access to the Hermes Webapp (or standalone
@@ -8,7 +8,7 @@ description: >
   and a "Webapp" sidebar launcher that open a freshly signed-in browser tab.
 author: g3org3yo
 license: MIT
-homepage: https://github.com/g3org3yo/dashboard-button
+homepage: https://github.com/g3org3yo/webapp-button
 requires_hermes: ">=0.21.2"
 provides_tools: []
 provides_hooks: []

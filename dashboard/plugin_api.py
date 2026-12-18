@@ -1,6 +1,6 @@
-"""Webapp Button (package id: dashboard-button) — backend routes.
+"""Webapp Button (package id: webapp-button) — backend routes.
 
-Mounted by the Hermes server at ``/api/plugins/dashboard-button/`` and called
+Mounted by the Hermes server at ``/api/plugins/webapp-button/`` and called
 from ``desktop/plugin.js`` via ``ctx.rest(...)``.
 
 Routes

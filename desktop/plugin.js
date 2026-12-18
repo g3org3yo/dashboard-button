@@ -1,10 +1,10 @@
 /**
- * Hermes desktop plugin: "Webapp Button" (package id: dashboard-button).
+ * Hermes desktop plugin: "Webapp Button" (package id: webapp-button).
  *
  * One-click access to the Hermes Webapp (or standalone Dashboard) from the
  * Hermes Desktop app:
  *   - Statusbar chip "Webapp" with a live status dot: mints a fresh one-use
- *     sign-in launch link via `/api/plugins/dashboard-button/link` (`ctx.rest`)
+ *     sign-in launch link via `/api/plugins/webapp-button/link` (`ctx.rest`)
  *     and opens it in your default browser already signed in to the Webapp menu.
  *   - Sidebar row "Webapp" (`/webapp`): shows live Webapp status, URL,
  *     one-click "Open Webapp in Browser" and "Copy sign-in link" actions, plus
@@ -19,7 +19,7 @@ import { cn, haptic, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS } from
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-const ID = 'dashboard-button'
+const ID = 'webapp-button'
 const ROUTE_PATH = '/webapp'
 const POLL_MS = 5000
 const CHIP_POLL_MS = 10000
@@ -106,7 +106,7 @@ async function openInBrowser() {
       host.notify({
         kind: 'error',
         message:
-          'Webapp Button backend is not loaded yet. Enable `dashboard-button` in Settings -> Plugins and restart the backend.'
+          'Webapp Button backend is not loaded yet. Enable `webapp-button` in Settings -> Plugins and restart the backend.'
       })
     } else {
       host.notify({ kind: 'error', message: String((err && err.message) || err) })
@@ -198,7 +198,7 @@ function readAutoOpen() {
       return Boolean(storage.get('autoOpen'))
     }
     if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem('hermes.plugin.dashboard-button.autoOpen') === '1'
+      return localStorage.getItem('hermes.plugin.webapp-button.autoOpen') === '1'
     }
   } catch {}
   return false
@@ -210,7 +210,7 @@ function writeAutoOpen(val) {
       storage.set('autoOpen', Boolean(val))
     }
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('hermes.plugin.dashboard-button.autoOpen', val ? '1' : '0')
+      localStorage.setItem('hermes.plugin.webapp-button.autoOpen', val ? '1' : '0')
     }
   } catch {}
 }
@@ -378,7 +378,7 @@ function WebappPage() {
                       jsx('div', {
                         className: 'mt-1 text-(--ui-text-tertiary)',
                         children:
-                          'Make sure `dashboard-button` (Webapp Button) is enabled in Plugins and restart the backend once so `/api/plugins/dashboard-button/` mounts.'
+                          'Make sure `webapp-button` (Webapp Button) is enabled in Plugins and restart the backend once so `/api/plugins/webapp-button/` mounts.'
                       }),
                       host.restartGateway
                         ? jsx('button', {
