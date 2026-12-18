@@ -1,271 +1,490 @@
 /**
- * Hermes desktop plugin: "Dashboard button".
+ * Hermes desktop plugin: "Webapp Button" (package id: dashboard-button).
  *
- * One-click access to the Hermes Web Dashboard (127.0.0.1:9119) from the
- * Hermes desktop app:
- *   - Sidebar row "Dashboard": opens the dashboard as its own view in the
- *     main pane (route /dashboard).
- *   - The /dashboard page: if the dashboard server is down it shows the
- *     state and loads BY ITSELF as soon as the server is ready (no second
- *     click, no manual refresh). If the connection drops while the page is
- *     open, it reloads automatically when the server returns.
- *   - Statusbar chip with a live status dot: opens the dashboard in your
- *     default browser — if it is down, it waits for it to come up and opens
- *     automatically.
- *
- * Pure front-end plugin: it does NOT call the agent and does NOT spend any
- * tokens. It only *waits* for the dashboard server — start it with
- * `hermes dashboard`, or pair this with an auto-start watchdog (see the
- * companion script in `companion/dashboard_watchdog.py`).
+ * One-click access to the Hermes Webapp (or standalone Dashboard) from the
+ * Hermes Desktop app:
+ *   - Statusbar chip "Webapp" with a live status dot: mints a fresh one-use
+ *     sign-in launch link via `/api/plugins/dashboard-button/link` (`ctx.rest`)
+ *     and opens it in your default browser already signed in to the Webapp menu.
+ *   - Sidebar row "Webapp" (`/webapp`): shows live Webapp status, URL,
+ *     one-click "Open Webapp in Browser" and "Copy sign-in link" actions, plus
+ *     an optional auto-open toggle (since Hermes 1.0.7+ Webapp enforces
+ *     `Content-Security-Policy: frame-ancestors 'none'` and single-use launch
+ *     tickets, it cannot be embedded in an iframe).
  *
  * Plain ESM, loaded uncompiled — UI is jsx() calls, not JSX syntax.
  * Only these imports resolve: @hermes/plugin-sdk, react, react/jsx-runtime.
  */
-import { cn, haptic, host, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import { cn, haptic, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS } from '@hermes/plugin-sdk'
 import { jsx, jsxs } from 'react/jsx-runtime'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const ID = 'dashboard-button'
-const DASH_URL = 'http://127.0.0.1:9119/'
-const POLL_MS = 4000 // how often we probe liveness while the page is open
-const START_WAIT_TRIES = 50 // max 50 × 3s ≈ 2.5 min of waiting for startup
+const ROUTE_PATH = '/webapp'
+const POLL_MS = 5000
+const CHIP_POLL_MS = 10000
+const START_WAIT_TRIES = 40 // ~2 min max wait while Webapp is starting
 
-// ctx.os is only available inside register(); stash it for click handlers.
 let os = null
-
-async function isDashboardUp(timeoutMs = 2500) {
-  const ctrl = new AbortController()
-  const t = setTimeout(() => ctrl.abort(), timeoutMs)
-  try {
-    await fetch(DASH_URL, { method: 'GET', mode: 'no-cors', signal: ctrl.signal })
-    return true
-  } catch {
-    return false
-  } finally {
-    clearTimeout(t)
-  }
-}
+let rest = null
+let storage = null
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/**
- * Makes sure the dashboard is up, then calls open().
- * When it is down, tells the user and polls until it comes up (the server /
- * an auto-start watchdog is expected to start it) or until it times out.
- */
-async function ensureUpThen(open) {
-  haptic('tap')
-  if (await isDashboardUp()) {
-    return open()
+function isMountError(err) {
+  const msg = String((err && err.message) || err || '')
+  return msg.includes('404') || msg.toLowerCase().includes('not found')
+}
+
+async function apiGet(path) {
+  if (typeof rest !== 'function') {
+    throw new Error('Plugin REST bridge is unavailable in this host.')
   }
-  host.notify({
-    kind: 'info',
-    message:
-      'Dashboard is starting — it will open automatically once ready (usually within a minute).'
-  })
-  for (let i = 0; i < START_WAIT_TRIES; i++) {
-    await sleep(3000)
-    if (await isDashboardUp()) {
-      return open()
-    }
+  return rest(path)
+}
+
+async function fetchStatus() {
+  return apiGet('/status')
+}
+
+async function fetchLaunchLink() {
+  const res = await apiGet('/link')
+  if (!res || !res.ok || !res.url) {
+    throw new Error((res && res.error) || 'Could not obtain a Webapp launch link.')
   }
-  host.notify({
-    kind: 'error',
-    message:
-      "The dashboard did not start. Make sure `hermes dashboard` is running (or that your auto-start watchdog is active), then try again."
-  })
+  return res
+}
+
+async function openUrlExternal(url) {
+  if (os && typeof os.openExternal === 'function') {
+    const ok = await os.openExternal(url)
+    if (ok !== false) return true
+  }
+  // Inside a browser Webapp tab, Electron os.openExternal returns false; fall back to window.open.
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    const win = window.open(url, '_blank', 'noopener')
+    if (win) return true
+  }
+  return false
 }
 
 async function openInBrowser() {
-  await ensureUpThen(async () => {
-    if (!os) {
-      host.notify({ kind: 'error', message: 'The OS bridge is not available.' })
-      return
+  haptic('tap')
+  try {
+    let st = await fetchStatus()
+    if (!st.up && st.state === 'starting') {
+      host.notify({
+        kind: 'info',
+        message: 'Hermes Webapp is starting — it will open automatically once ready.'
+      })
+      for (let i = 0; i < START_WAIT_TRIES; i++) {
+        await sleep(3000)
+        st = await fetchStatus()
+        if (st.up || st.state === 'off') break
+      }
     }
-    const opened = await os.openExternal(DASH_URL)
-    if (opened === false) {
-      host.notify({ kind: 'error', message: 'Could not open the browser.' })
+    if (!st.up) {
+      host.notify({
+        kind: 'error',
+        message:
+          st.reason ||
+          'Hermes Webapp is not running. Enable `webapp.enabled: true` in config.yaml and restart the gateway.'
+      })
+      return false
     }
-  })
+    const link = await fetchLaunchLink()
+    const opened = await openUrlExternal(link.url)
+    if (!opened) {
+      host.notify({ kind: 'error', message: 'Could not open the browser automatically.' })
+      return false
+    }
+    return true
+  } catch (err) {
+    if (isMountError(err)) {
+      host.notify({
+        kind: 'error',
+        message:
+          'Webapp Button backend is not loaded yet. Enable `dashboard-button` in Settings -> Plugins and restart the backend.'
+      })
+    } else {
+      host.notify({ kind: 'error', message: String((err && err.message) || err) })
+    }
+    return false
+  }
 }
 
-/** Dashboard liveness: 'checking' | 'up' | 'down' */
-function useDashboardState(pollMs) {
+/** {state: 'checking'|'up'|'starting'|'down'|'nomount', data, error, refresh} */
+function useWebappStatus(pollMs) {
   const [state, setState] = useState('checking')
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const [tick, setTick] = useState(0)
+
+  const refresh = useCallback(() => setTick((t) => t + 1), [])
+
   useEffect(() => {
     let alive = true
     let timer = null
-    const tick = async () => {
-      const up = await isDashboardUp()
-      if (!alive) return
-      setState(up ? 'up' : 'down')
-      timer = setTimeout(tick, pollMs)
+
+    const probe = async () => {
+      try {
+        const res = await fetchStatus()
+        if (!alive) return
+        setData(res)
+        setError(null)
+        if (res && res.up) {
+          setState('up')
+        } else if (res && res.state === 'starting') {
+          setState('starting')
+        } else {
+          setState('down')
+        }
+      } catch (err) {
+        if (!alive) return
+        setError(String((err && err.message) || err))
+        setState(isMountError(err) ? 'nomount' : 'down')
+      }
+      if (alive) timer = setTimeout(probe, pollMs)
     }
-    tick()
+
+    probe()
     return () => {
       alive = false
       if (timer) clearTimeout(timer)
     }
-  }, [pollMs])
-  return state
+  }, [pollMs, tick])
+
+  return { state, data, error, refresh }
 }
 
-function DashboardChip() {
-  const state = useDashboardState(15000)
+function WebappChip() {
+  const { state, data } = useWebappStatus(CHIP_POLL_MS)
   const dot =
     state === 'up'
       ? 'bg-(--ui-success)'
-      : state === 'down'
-        ? 'bg-(--ui-danger,#f87171)'
-        : 'bg-(--ui-text-quaternary)'
-  const label = state === 'up' ? 'Dashboard' : state === 'down' ? 'Dashboard ↓' : 'Dashboard …'
-  return jsx(
-    'button',
-    {
-      type: 'button',
-      title: 'Open the Hermes Web Dashboard in your browser',
-      className: cn(
-        'inline-flex h-full items-center gap-1.5 px-1.5 text-[0.6875rem] transition-colors',
-        'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground'
-      ),
-      onClick: openInBrowser,
-      children: [
-        jsx('span', { className: cn('inline-block h-1.5 w-1.5 rounded-full', dot) }),
-        'Dashboard'
-      ]
-    }
-  )
+      : state === 'starting'
+        ? 'bg-amber-400'
+        : state === 'down' || state === 'nomount'
+          ? 'bg-(--ui-danger,#f87171)'
+          : 'bg-(--ui-text-quaternary)'
+
+  const title =
+    state === 'up'
+      ? `Open Hermes Webapp (${(data && data.url) || 'signed in'}) in browser`
+      : state === 'nomount'
+        ? 'Webapp Button backend not loaded (click for details)'
+        : 'Hermes Webapp is offline (click to check)'
+
+  return jsx('button', {
+    type: 'button',
+    title,
+    className: cn(
+      'inline-flex h-full items-center gap-1.5 px-1.5 text-[0.6875rem] transition-colors',
+      'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground'
+    ),
+    onClick: openInBrowser,
+    children: [
+      jsx('span', { className: cn('inline-block h-1.5 w-1.5 rounded-full', dot) }),
+      'Webapp'
+    ]
+  })
 }
 
-function DashboardPage() {
-  const frameRef = useRef(null)
-  const [size, setSize] = useState(null)
-  const state = useDashboardState(POLL_MS)
-  const [frameKey, setFrameKey] = useState(0) // bumped to force an iframe reload
-
-  useEffect(() => {
-    const el = frameRef.current
-    if (!el) return
-    const report = () => setSize(`${el.clientWidth}x${el.clientHeight}`)
-    report()
-    const ro = new ResizeObserver(report)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  // Whenever the dashboard becomes 'up' again, reload the iframe fresh.
-  const prevUp = useRef(null)
-  useEffect(() => {
-    if (prevUp.current === false && state === 'up') {
-      setFrameKey((k) => k + 1)
+function readAutoOpen() {
+  try {
+    if (storage && typeof storage.get === 'function') {
+      return Boolean(storage.get('autoOpen'))
     }
-    prevUp.current = state === 'up'
-  }, [state])
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem('hermes.plugin.dashboard-button.autoOpen') === '1'
+    }
+  } catch {}
+  return false
+}
 
-  const statusBadge =
-    state === 'up' ? 'Online' : state === 'down' ? 'Offline' : 'Checking…'
+function writeAutoOpen(val) {
+  try {
+    if (storage && typeof storage.set === 'function') {
+      storage.set('autoOpen', Boolean(val))
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('hermes.plugin.dashboard-button.autoOpen', val ? '1' : '0')
+    }
+  } catch {}
+}
 
-  const body =
-    state === 'up'
-      ? jsx('iframe', {
-          key: frameKey,
-          ref: frameRef,
-          src: DASH_URL,
-          title: 'Hermes Dashboard',
-          className: 'w-full border-0',
-          style: { display: 'block', flex: '1 1 auto', minHeight: 500 }
+function WebappPage() {
+  const { state, data, error, refresh } = useWebappStatus(POLL_MS)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [autoOpen, setAutoOpen] = useState(readAutoOpen)
+  const didAutoOpen = useRef(false)
+
+  useEffect(() => {
+    if (autoOpen && state === 'up' && !didAutoOpen.current) {
+      didAutoOpen.current = true
+      openInBrowser()
+    }
+  }, [autoOpen, state])
+
+  const handleOpen = async () => {
+    setBusy(true)
+    try {
+      await openInBrowser()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCopyLink = async () => {
+    haptic('tap')
+    try {
+      const link = await fetchLaunchLink()
+      let ok = false
+      if (os && typeof os.writeClipboard === 'function') {
+        ok = (await os.writeClipboard(link.url)) !== false
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(link.url)
+        ok = true
+      }
+      if (ok) {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 3000)
+        host.notify({
+          kind: 'info',
+          message: 'Copied one-use sign-in link (valid for 60 seconds).'
         })
-      : jsx(
-          'div',
-          {
-            className:
-              'flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center'
-          },
-          jsx('div', {
-            className: 'text-sm font-medium text-(--ui-text-secondary)',
-            children:
-              state === 'down'
-                ? 'The dashboard is not running'
-                : 'Checking dashboard status…'
-          }),
-          jsx('div', {
-            className: 'max-w-md text-xs leading-relaxed text-(--ui-text-tertiary)',
-            children:
-              'This page will load by itself as soon as the dashboard server is ready (start it with `hermes dashboard`, or let your auto-start watchdog do it). If it stays down for more than a minute or two, check that the server is running.'
-          }),
-          jsx('button', {
-            type: 'button',
-            className:
-              'rounded border border-(--ui-stroke-secondary) px-3 py-1.5 text-xs text-(--ui-text-secondary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground',
-            onClick: openInBrowser,
-            children: 'Open in browser when ready'
-          })
-        )
+      } else {
+        host.notify({ kind: 'error', message: 'Could not write to clipboard.' })
+      }
+    } catch (err) {
+      host.notify({ kind: 'error', message: String((err && err.message) || err) })
+    }
+  }
+
+  const toggleAutoOpen = () => {
+    const next = !autoOpen
+    setAutoOpen(next)
+    writeAutoOpen(next)
+    haptic('tap')
+  }
+
+  const statusText =
+    state === 'up'
+      ? 'Online'
+      : state === 'starting'
+        ? 'Starting…'
+        : state === 'nomount'
+          ? 'Backend not loaded'
+          : state === 'down'
+            ? 'Offline'
+            : 'Checking…'
+
+  const statusTone =
+    state === 'up'
+      ? 'text-(--ui-success)'
+      : state === 'starting'
+        ? 'text-amber-400'
+        : state === 'down' || state === 'nomount'
+          ? 'text-(--ui-danger,#f87171)'
+          : 'text-(--ui-text-tertiary)'
 
   return jsxs('div', {
     className: 'flex h-full w-full min-h-0 flex-col',
     children: [
       jsxs('div', {
         className:
-          'flex shrink-0 items-center justify-between gap-2 border-b border-(--ui-stroke-secondary) px-3 py-1.5 text-xs',
+          'flex shrink-0 items-center justify-between gap-2 border-b border-(--ui-stroke-secondary) px-4 py-2 text-xs',
         children: [
           jsxs('span', {
             className: 'flex items-center gap-2 font-medium text-(--ui-text-secondary)',
             children: [
-              'Hermes Dashboard',
+              'Hermes Webapp',
               jsx('span', {
                 'data-testid': 'dbg-status',
-                className: 'rounded bg-(--chrome-action-hover) px-1.5 py-0.5 font-normal',
-                children: statusBadge
-              }),
-              size
-                ? jsx('span', { className: 'font-normal text-(--ui-text-tertiary)', children: `· ${size}` })
-                : null
+                className: cn('rounded bg-(--chrome-action-hover) px-1.5 py-0.5 font-normal', statusTone),
+                children: statusText
+              })
             ]
           }),
           jsx('button', {
             type: 'button',
             className:
               'rounded px-2 py-1 text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground',
-            onClick: openInBrowser,
-            children: 'Open in browser ↗'
+            onClick: refresh,
+            children: 'Refresh'
           })
         ]
       }),
-      body
+      jsxs('div', {
+        className: 'flex flex-1 flex-col items-center justify-center p-6',
+        children: [
+          jsxs('div', {
+            className:
+              'w-full max-w-lg rounded-lg border border-(--ui-stroke-secondary) bg-(--ui-surface-secondary,transparent) p-5 text-xs',
+            children: [
+              jsx('div', {
+                className: 'text-sm font-medium text-foreground',
+                children: 'Webapp Button'
+              }),
+              jsx('div', {
+                className: 'mt-1.5 leading-relaxed text-(--ui-text-tertiary)',
+                children:
+                  'Opens the Hermes Webapp in your browser with a fresh single-use sign-in ticket so you land directly in the workspace menu.'
+              }),
+              jsxs('div', {
+                className: 'mt-4 space-y-1.5 rounded border border-(--ui-stroke-secondary) px-3 py-2.5',
+                children: [
+                  jsxs('div', {
+                    className: 'flex items-center justify-between gap-4',
+                    children: [
+                      jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'Status' }),
+                      jsx('span', { className: cn('font-medium', statusTone), children: statusText })
+                    ]
+                  }),
+                  jsxs('div', {
+                    className: 'flex items-center justify-between gap-4',
+                    children: [
+                      jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'Mode' }),
+                      jsx('span', {
+                        className: 'text-(--ui-text-secondary)',
+                        children: (data && data.mode) || 'webapp'
+                      })
+                    ]
+                  }),
+                  jsxs('div', {
+                    className: 'flex items-center justify-between gap-4',
+                    children: [
+                      jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'Address' }),
+                      jsx('span', {
+                        className: 'font-mono text-(--ui-text-secondary)',
+                        children: (data && data.url) || '—'
+                      })
+                    ]
+                  })
+                ]
+              }),
+              state === 'nomount'
+                ? jsxs('div', {
+                    className:
+                      'mt-4 rounded border border-(--ui-danger,#f87171)/40 px-3 py-2.5 text-(--ui-text-secondary)',
+                    children: [
+                      jsx('div', {
+                        className: 'font-medium',
+                        children: 'Plugin backend routes are not mounted yet.'
+                      }),
+                      jsx('div', {
+                        className: 'mt-1 text-(--ui-text-tertiary)',
+                        children:
+                          'Make sure `dashboard-button` (Webapp Button) is enabled in Plugins and restart the backend once so `/api/plugins/dashboard-button/` mounts.'
+                      }),
+                      host.restartGateway
+                        ? jsx('button', {
+                            type: 'button',
+                            className:
+                              'mt-2 rounded border border-(--ui-stroke-secondary) px-2.5 py-1 text-xs transition-colors hover:bg-(--chrome-action-hover)',
+                            onClick: () => {
+                              haptic('tap')
+                              host.restartGateway()
+                            },
+                            children: 'Restart backend now'
+                          })
+                        : null
+                    ]
+                  })
+                : null,
+              error && state !== 'nomount'
+                ? jsx('div', {
+                    className: 'mt-3 text-(--ui-danger,#f87171)',
+                    children: error
+                  })
+                : null,
+              data && data.reason && !data.up
+                ? jsx('div', {
+                    className: 'mt-3 text-(--ui-text-tertiary)',
+                    children: data.reason
+                  })
+                : null,
+              jsxs('div', {
+                className: 'mt-4 flex flex-wrap items-center gap-2',
+                children: [
+                  jsx('button', {
+                    type: 'button',
+                    disabled: busy || state === 'nomount',
+                    className: cn(
+                      'rounded bg-(--ui-accent,#3b82f6) px-3 py-1.5 text-xs font-medium text-white transition-opacity',
+                      busy || state === 'nomount' ? 'opacity-50' : 'hover:opacity-90'
+                    ),
+                    onClick: handleOpen,
+                    children: busy ? 'Opening…' : 'Open Webapp in Browser ↗'
+                  }),
+                  jsx('button', {
+                    type: 'button',
+                    disabled: state !== 'up',
+                    className: cn(
+                      'rounded border border-(--ui-stroke-secondary) px-3 py-1.5 text-xs text-(--ui-text-secondary) transition-colors',
+                      state !== 'up'
+                        ? 'opacity-50'
+                        : 'hover:bg-(--chrome-action-hover) hover:text-foreground'
+                    ),
+                    onClick: handleCopyLink,
+                    children: copied ? 'Copied ✓' : 'Copy sign-in link'
+                  })
+                ]
+              }),
+              jsxs('label', {
+                className:
+                  'mt-4 flex cursor-pointer select-none items-center gap-2 text-(--ui-text-tertiary)',
+                children: [
+                  jsx('input', {
+                    type: 'checkbox',
+                    checked: autoOpen,
+                    onChange: toggleAutoOpen
+                  }),
+                  'Automatically open in browser when opening Webapp from the sidebar'
+                ]
+              }),
+              jsx('div', {
+                className: 'mt-3 text-[0.6875rem] leading-relaxed text-(--ui-text-quaternary)',
+                children:
+                  'Note: Hermes Webapp (v1.0.7+) sets `frame-ancestors \'none\'` and requires one-use launch tickets, so it opens in a full browser tab instead of an embedded iframe.'
+              })
+            ]
+          })
+        ]
+      })
     ]
   })
 }
 
 export default {
-  id: ID, // must match the folder name
-  name: 'Dashboard Button',
+  id: ID,
+  name: 'Webapp Button',
   register(ctx) {
     os = ctx.os
+    rest = typeof ctx.rest === 'function' ? ctx.rest : null
+    storage = ctx.storage || null
 
-    // In-app page mounted in the workspace pane, reachable from the sidebar.
     ctx.register({
       id: 'route',
       area: ROUTES_AREA,
-      data: { path: '/dashboard' },
-      render: () => jsx(DashboardPage, {})
+      data: { path: ROUTE_PATH },
+      render: () => jsx(WebappPage, {})
     })
 
-    // Sidebar navigation row (the one-click door to the dashboard view).
     ctx.register({
       id: 'nav',
       area: SIDEBAR_NAV_AREA,
-      data: { path: '/dashboard', label: 'Dashboard', codicon: 'globe' }
+      data: { path: ROUTE_PATH, label: 'Webapp', codicon: 'globe' }
     })
 
-    // Statusbar chip -> default browser (waits for startup when needed).
     ctx.register({
       id: 'chip',
-      area: 'statusBar.right',
+      area: (STATUSBAR_AREAS && STATUSBAR_AREAS.right) || 'statusBar.right',
       order: 200,
-      render: () => jsx(DashboardChip, {})
+      render: () => jsx(WebappChip, {})
     })
   }
 }

@@ -1,15 +1,15 @@
 manifest_version: 1
 name: dashboard-button
-version: "1.1.0"
+version: "1.2.0"
+kind: standalone
 description: >
-  One-click access to the Hermes Web Dashboard (http://127.0.0.1:9119) from the
-  Hermes Desktop app: a sidebar row and an in-app page that load by themselves
-  once the dashboard server is up, plus a status-bar chip with a live status dot
-  that opens the dashboard in your default browser. Pure front-end — no agent
-  calls, no tokens, no API keys; the only network traffic is a liveness probe
-  against the local dashboard port.
+  Webapp Button — one-click access to the Hermes Webapp (or standalone
+  Dashboard) from Hermes Desktop: a "Webapp" statusbar chip with a live dot
+  and a "Webapp" sidebar launcher that open a freshly signed-in browser tab.
 author: g3org3yo
 license: MIT
 homepage: https://github.com/g3org3yo/dashboard-button
 requires_hermes: ">=0.21.2"
-tags: [desktop, dashboard, ui]
+provides_tools: []
+provides_hooks: []
+tags: [desktop, webapp, dashboard, ui]

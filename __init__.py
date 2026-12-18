@@ -1,14 +1,14 @@
-"""Dashboard Button — agent-side half (intentionally empty).
+"""Webapp Button (package id: dashboard-button) — the agent half of the plugin.
 
-The whole plugin is the desktop half in ``desktop/plugin.js``: a sidebar row, an
-in-app page and a status-bar chip for the Hermes Web Dashboard. It registers no
-tools, hooks or middleware, never calls the agent and spends no tokens, so this
-side exists only to make the folder a valid, installable Hermes package (and to
-let the Desktop half ride along with it).
+The plugin's active logic lives in two halves:
+* ``dashboard/plugin_api.py`` — backend routes mounted at ``/api/plugins/dashboard-button/``
+  to query Webapp / Dashboard status and mint one-use sign-in launch links.
+* ``desktop/plugin.js`` — desktop UI half (``Webapp`` statusbar chip + sidebar launcher).
 """
 
-from __future__ import annotations
+__version__ = "1.2.0"
 
 
-def register(ctx):
-    del ctx
+def register(ctx) -> None:  # noqa: ARG001 - loader contract, nothing to register
+    """No tools, no hooks: the plugin's surface is the dashboard + desktop half."""
+    return None
